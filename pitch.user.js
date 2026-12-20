@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         iOS Safari Healing Frequency Shifter (v2.2 Fixed Tempo)
+// @name         iOS Safari Healing Frequency Shifter (v3.0 Smart Hybrid)
 // @namespace    http://tampermonkey.net
-// @version      2.2
-// @description  Pure pitch shifting (432Hz, 528Hz, 963Hz) on iOS Safari with locked 100% tempo
+// @version      3.0
+// @description  Pitch shifts 432Hz, 528Hz, 963Hz on iOS Safari with CORS fallback
 // @match        *://*/*
 // @grant        none
 // @run-at       document-idle
@@ -12,15 +12,16 @@
   'use strict';
 
   const MODES = [
-    { label: '440 Hz (v2.2)', ratio: 1.0,          color: '#333333' },
+    { label: '440 Hz (v3.0)', ratio: 1.0,          color: '#333333' },
     { label: '432 Hz',        ratio: 432 / 440,    color: '#2b7a78' }, // -31.8 cents
     { label: '528 Hz',        ratio: 444 / 440,    color: '#3a7ca5' }, // +15.7 cents
     { label: '963 Hz',        ratio: 428.97 / 440, color: '#6b4c9a' }, // -43.9 cents
-    { label: 'Test (-20%)',   ratio: 0.80,         color: '#c0392b' }  // Deep voice, 100% tempo
+    { label: 'Test (-20%)',   ratio: 0.80,         color: '#c0392b' }
   ];
 
   let currentIndex = 0;
   let audioCtx = null;
+  let webAudioBlocked = false;
   const hookedElements = new WeakMap();
 
   function getAudioContext() {
@@ -34,7 +35,7 @@
     return audioCtx;
   }
 
-  // Dual-delay crossfading pitch shifter with corrected phase step
+  // Fixed granular pitch shifter (keeps tempo at 100% when CORS allows Web Audio)
   function createPitchShifterNode(ctx) {
     const bufferSize = 2048;
     const processor = ctx.createScriptProcessor(bufferSize, 2, 2);
@@ -60,8 +61,8 @@
         return;
       }
 
-      // FIXED: (ratio - 1.0) shifts pitch without dragging the tempo
-      const step = (ratio - 1.0) / grainSize;
+      // Proper phase advance: (1.0 - ratio) with forward read offset
+      const step = (1.0 - ratio) / grainSize;
 
       for (let i = 0; i < bufferSize; i++) {
         ringL[writePos] = inputL[i];
@@ -70,9 +71,9 @@
         const phaseA = phase;
         const phaseB = (phase + 0.5) % 1.0;
 
-        // Read pointer moves forward as phase increases when pitching down (ratio < 1)
-        const delayA = (1.0 - phaseA) * grainSize;
-        const delayB = (1.0 - phaseB) * grainSize;
+        // Read delay grows from 0 -> grainSize as phase goes 0 -> 1
+        const delayA = phaseA * grainSize;
+        const delayB = phaseB * grainSize;
 
         const gainA = 1.0 - Math.abs(2.0 * phaseA - 1.0);
         const gainB = 1.0 - Math.abs(2.0 * phaseB - 1.0);
@@ -110,6 +111,7 @@
       return hookedElements.get(el);
     }
     try {
+      el.crossOrigin = 'anonymous';
       const ctx = getAudioContext();
       const source = ctx.createMediaElementSource(el);
       const shifter = createPitchShifterNode(ctx);
@@ -119,6 +121,7 @@
       hookedElements.set(el, nodeData);
       return nodeData;
     } catch (err) {
+      webAudioBlocked = true;
       return null;
     }
   }
@@ -132,12 +135,17 @@
     }
 
     mediaElements.forEach((el) => {
-      if (el.playbackRate !== 1.0) {
-        el.playbackRate = 1.0;
-      }
       const hooked = hookMediaElement(el);
-      if (hooked && hooked.shifter) {
+
+      if (hooked && hooked.shifter && !webAudioBlocked) {
+        // Pure pitch shift at 100% speed
+        el.playbackRate = 1.0;
         hooked.shifter.pitchRatio = mode.ratio;
+      } else {
+        // Fallback when site blocks Web Audio CORS
+        el.preservesPitch = false;
+        el.webkitPreservesPitch = false;
+        el.playbackRate = mode.ratio;
       }
     });
   }
@@ -173,9 +181,10 @@
       e.preventDefault();
       e.stopPropagation();
       currentIndex = (currentIndex + 1) % MODES.length;
-      btn.textContent = MODES[currentIndex].label;
-      btn.style.backgroundColor = MODES[currentIndex].color;
       applyFrequency();
+      const suffix = webAudioBlocked && currentIndex !== 0 ? ' [Rate]' : '';
+      btn.textContent = MODES[currentIndex].label + suffix;
+      btn.style.backgroundColor = MODES[currentIndex].color;
     });
 
     document.body.appendChild(btn);
