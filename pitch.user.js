@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         iOS Safari Web Audio Healing Frequency Shifter (v2.0)
+// @name         iOS Safari Healing Frequency Shifter (v2.2 Fixed Tempo)
 // @namespace    http://tampermonkey.net
-// @version      2.0
-// @description  Real-time Web Audio pitch shifter for 432Hz, 528Hz, and 963Hz on iOS Safari (no speed change)
+// @version      2.2
+// @description  Pure pitch shifting (432Hz, 528Hz, 963Hz) on iOS Safari with locked 100% tempo
 // @match        *://*/*
 // @grant        none
 // @run-at       document-idle
@@ -12,11 +12,11 @@
   'use strict';
 
   const MODES = [
-    { label: '440 Hz (Off)', ratio: 1.0,          color: '#333333' },
-    { label: '432 Hz',       ratio: 432 / 440,    color: '#2b7a78' }, // -31.8 cents
-    { label: '528 Hz',       ratio: 444 / 440,    color: '#3a7ca5' }, // +15.7 cents
-    { label: '963 Hz',       ratio: 428.97 / 440, color: '#6b4c9a' }, // -43.9 cents
-    { label: 'Test (-20%)',  ratio: 0.80,         color: '#c0392b' }  // Obvious deep shift
+    { label: '440 Hz (v2.2)', ratio: 1.0,          color: '#333333' },
+    { label: '432 Hz',        ratio: 432 / 440,    color: '#2b7a78' }, // -31.8 cents
+    { label: '528 Hz',        ratio: 444 / 440,    color: '#3a7ca5' }, // +15.7 cents
+    { label: '963 Hz',        ratio: 428.97 / 440, color: '#6b4c9a' }, // -43.9 cents
+    { label: 'Test (-20%)',   ratio: 0.80,         color: '#c0392b' }  // Deep voice, 100% tempo
   ];
 
   let currentIndex = 0;
@@ -34,7 +34,7 @@
     return audioCtx;
   }
 
-  // Dual-delay crossfading granular pitch shifter (keeps speed at 1.0x)
+  // Dual-delay crossfading pitch shifter with corrected phase step
   function createPitchShifterNode(ctx) {
     const bufferSize = 2048;
     const processor = ctx.createScriptProcessor(bufferSize, 2, 2);
@@ -60,7 +60,8 @@
         return;
       }
 
-      const step = (1.0 - ratio) / grainSize;
+      // FIXED: (ratio - 1.0) shifts pitch without dragging the tempo
+      const step = (ratio - 1.0) / grainSize;
 
       for (let i = 0; i < bufferSize; i++) {
         ringL[writePos] = inputL[i];
@@ -69,10 +70,10 @@
         const phaseA = phase;
         const phaseB = (phase + 0.5) % 1.0;
 
-        const delayA = phaseA * grainSize;
-        const delayB = phaseB * grainSize;
+        // Read pointer moves forward as phase increases when pitching down (ratio < 1)
+        const delayA = (1.0 - phaseA) * grainSize;
+        const delayB = (1.0 - phaseB) * grainSize;
 
-        // Triangle crossfade windows to prevent clicks
         const gainA = 1.0 - Math.abs(2.0 * phaseA - 1.0);
         const gainB = 1.0 - Math.abs(2.0 * phaseB - 1.0);
 
@@ -118,7 +119,6 @@
       hookedElements.set(el, nodeData);
       return nodeData;
     } catch (err) {
-      console.warn('Web Audio hook skipped (likely CORS):', err);
       return null;
     }
   }
@@ -132,8 +132,9 @@
     }
 
     mediaElements.forEach((el) => {
-      // Ensure playback speed stays normal
-      el.playbackRate = 1.0;
+      if (el.playbackRate !== 1.0) {
+        el.playbackRate = 1.0;
+      }
       const hooked = hookMediaElement(el);
       if (hooked && hooked.shifter) {
         hooked.shifter.pitchRatio = mode.ratio;
