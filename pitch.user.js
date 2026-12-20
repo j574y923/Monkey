@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         iOS Safari Healing Frequency Shifter (432Hz / 528Hz / 963Hz)
+// @name         iOS Safari Healing Frequency Shifter (v1.1 + Test Mode)
 // @namespace    http://tampermonkey.net
-// @version      1.0
-// @description  Floating touch button to toggle 432 Hz, 528 Hz, and 963 Hz tuning on iOS Safari
+// @version      1.1
+// @description  Toggle 432 Hz, 528 Hz, 963 Hz, plus a 20% Test Drop on iOS Safari
 // @match        *://*/*
 // @grant        none
 // @run-at       document-idle
@@ -11,15 +11,21 @@
 (function () {
   'use strict';
 
-  // Frequency presets relative to A4 = 440 Hz
   const MODES = [
     { label: '440 Hz (Off)', rate: 1.0, color: '#333333' },
-    { label: '432 Hz',       rate: 432 / 440, color: '#2b7a78' },     // ~0.9818 (-31.8 cents)
-    { label: '528 Hz',       rate: 444 / 440, color: '#3a7ca5' },     // ~1.0091 (+15.7 cents)
-    { label: '963 Hz',       rate: 428.97 / 440, color: '#6b4c9a' }   // ~0.9749 (-43.9 cents)
+    { label: '432 Hz',       rate: 432 / 440, color: '#2b7a78' },
+    { label: '528 Hz',       rate: 444 / 440, color: '#3a7ca5' },
+    { label: '963 Hz',       rate: 428.97 / 440, color: '#6b4c9a' },
+    { label: 'Test (-20%)',  rate: 0.80, color: '#c0392b' }
   ];
 
   let currentIndex = 0;
+
+  function forcePitchProperties(el, preserve) {
+    el.preservesPitch = preserve;
+    el.webkitPreservesPitch = preserve;
+    el.mozPreservesPitch = preserve;
+  }
 
   function applyFrequency() {
     const mode = MODES[currentIndex];
@@ -27,12 +33,10 @@
 
     mediaElements.forEach((el) => {
       if (currentIndex === 0) {
-        el.preservesPitch = true;
-        if ('webkitPreservesPitch' in el) el.webkitPreservesPitch = true;
+        forcePitchProperties(el, true);
         el.playbackRate = 1.0;
       } else {
-        el.preservesPitch = false;
-        if ('webkitPreservesPitch' in el) el.webkitPreservesPitch = false;
+        forcePitchProperties(el, false);
         if (Math.abs(el.playbackRate - mode.rate) > 0.0001) {
           el.playbackRate = mode.rate;
         }
@@ -61,7 +65,7 @@
       border: '1px solid rgba(255,255,255,0.25)',
       borderRadius: '20px',
       boxShadow: '0 4px 12px rgba(0,0,0,0.35)',
-      opacity: '0.85',
+      opacity: '0.9',
       cursor: 'pointer',
       touchAction: 'manipulation',
       WebkitTapHighlightColor: 'transparent'
@@ -79,12 +83,11 @@
     document.body.appendChild(btn);
   }
 
-  // Initialize button and keep frequency locked when YouTube loads new videos
   createToggleButton();
   setInterval(() => {
     createToggleButton();
     if (currentIndex !== 0) {
       applyFrequency();
     }
-  }, 1000);
+  }, 500);
 })();
