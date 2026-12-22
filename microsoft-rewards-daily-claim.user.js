@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         One-Click Microsoft Rewards Daily Claim (iOS)
+// @name         Microsoft Rewards Daily Claim (iOS)
 // @namespace    http://tampermonkey.net
-// @version      1.4
-// @description  Shows a daily button on Google and Bing in iOS Safari to open Microsoft Rewards and click daily claim buttons.
+// @version      1.5
+// @description  Floating button on Google and Bing to open Rewards in a new tab and auto-claim daily points.
 // @match        *://google.com/*
 // @match        *://*.google.com/*
 // @match        *://bing.com/*
@@ -45,50 +45,54 @@
             return;
         }
 
-        const btn = document.createElement('button');
-        btn.textContent = '🪙 Claim Daily Points';
-        Object.assign(btn.style, {
-            position: 'fixed',
-            bottom: '80px',
-            right: '16px',
-            zIndex: '2147483647',
-            padding: '12px 16px',
-            backgroundColor: '#0078D4',
-            color: '#ffffff',
-            border: 'none',
-            borderRadius: '10px',
-            fontSize: '15px',
-            fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
-            fontWeight: '600',
-            cursor: 'pointer',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
-            WebkitAppearance: 'none',
-            touchAction: 'manipulation',
-            WebkitTapHighlightColor: 'transparent'
-        });
-
-        btn.addEventListener('mouseenter', () => {
-            btn.style.backgroundColor = '#005A9E';
-        });
-        btn.addEventListener('mouseleave', () => {
-            btn.style.backgroundColor = '#0078D4';
-        });
-
-        btn.addEventListener('click', async () => {
-            const rewardsTab = window.open('about:blank', '_blank');
-            if (!rewardsTab) {
+        const injectButton = () => {
+            if (document.getElementById('ms-rewards-claim-btn')) {
                 return;
             }
 
-            await GM.setValue('lastClickedDate', getTodayKey());
-            await GM.setValue('autoClaimActive', true);
-            await GM.setValue('autoClaimTimestamp', Date.now());
+            const btn = document.createElement('button');
+            btn.id = 'ms-rewards-claim-btn';
+            btn.textContent = '🪙 Claim Daily Points';
+            Object.assign(btn.style, {
+                position: 'fixed',
+                bottom: '90px',
+                right: '16px',
+                zIndex: '2147483647',
+                padding: '12px 16px',
+                backgroundColor: '#0078D4',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '10px',
+                fontSize: '15px',
+                fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
+                fontWeight: '600',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.35)',
+                WebkitAppearance: 'none',
+                touchAction: 'manipulation',
+                WebkitTapHighlightColor: 'transparent'
+            });
 
-            btn.remove();
-            rewardsTab.location.href = 'https://rewards.bing.com/';
-        });
+            btn.addEventListener('click', async () => {
+                const rewardsTab = window.open('about:blank', '_blank');
+                if (!rewardsTab) {
+                    return;
+                }
 
-        document.body.appendChild(btn);
+                await GM.setValue('lastClickedDate', getTodayKey());
+                await GM.setValue('autoClaimActive', true);
+                await GM.setValue('autoClaimTimestamp', Date.now());
+                btn.remove();
+                rewardsTab.location.href = 'https://rewards.bing.com/';
+            });
+
+            document.body.appendChild(btn);
+        };
+
+        if (document.body) {
+            injectButton();
+        } else {
+            window.addEventListener('DOMContentLoaded', injectButton, { once: true });
+        }
     }
 
     if (isBing || isMicrosoft) {
