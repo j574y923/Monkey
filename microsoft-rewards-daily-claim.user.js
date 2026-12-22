@@ -1,28 +1,27 @@
 // ==UserScript==
-// @name         One-Click Microsoft Rewards Daily Claim
+// @name         One-Click Microsoft Rewards Daily Claim (iOS)
 // @namespace    http://tampermonkey.net
-// @version      1.3
-// @description  Shows a daily button on Google and Bing to open Microsoft Rewards and click daily claim buttons.
-// @match        https://google.com/*
-// @match        https://*.google.com/*
-// @match        https://bing.com/*
-// @match        https://*.bing.com/*
-// @match        https://microsoft.com/*
-// @match        https://*.microsoft.com/*
-// @grant        GM_openInTab
-// @grant        GM_setValue
-// @grant        GM_getValue
+// @version      1.4
+// @description  Shows a daily button on Google and Bing in iOS Safari to open Microsoft Rewards and click daily claim buttons.
+// @match        *://google.com/*
+// @match        *://*.google.com/*
+// @match        *://bing.com/*
+// @match        *://*.bing.com/*
+// @match        *://microsoft.com/*
+// @match        *://*.microsoft.com/*
+// @grant        GM.getValue
+// @grant        GM.setValue
 // @grant        GM_registerMenuCommand
 // @run-at       document-idle
 // ==/UserScript==
 
-(function () {
+(async function () {
     'use strict';
 
     const host = window.location.hostname;
 
-    GM_registerMenuCommand('Reset Daily Rewards Button', () => {
-        GM_setValue('lastClickedDate', '');
+    GM_registerMenuCommand('Reset Daily Rewards Button', async () => {
+        await GM.setValue('lastClickedDate', '');
         window.location.reload();
     });
 
@@ -40,7 +39,7 @@
 
     if (isGoogle || (isBing && host !== 'rewards.bing.com')) {
         const today = getTodayKey();
-        const lastClickedDate = GM_getValue('lastClickedDate', '');
+        const lastClickedDate = await GM.getValue('lastClickedDate', '');
 
         if (lastClickedDate === today) {
             return;
@@ -50,19 +49,22 @@
         btn.textContent = '🪙 Claim Daily Points';
         Object.assign(btn.style, {
             position: 'fixed',
-            bottom: '20px',
-            right: '20px',
+            bottom: '80px',
+            right: '16px',
             zIndex: '2147483647',
-            padding: '10px 16px',
+            padding: '12px 16px',
             backgroundColor: '#0078D4',
             color: '#ffffff',
             border: 'none',
-            borderRadius: '8px',
-            fontSize: '14px',
-            fontFamily: 'system-ui, -apple-system, sans-serif',
-            fontWeight: 'bold',
+            borderRadius: '10px',
+            fontSize: '15px',
+            fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
+            fontWeight: '600',
             cursor: 'pointer',
-            boxShadow: '0 4px 10px rgba(0,0,0,0.25)'
+            boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
+            WebkitAppearance: 'none',
+            touchAction: 'manipulation',
+            WebkitTapHighlightColor: 'transparent'
         });
 
         btn.addEventListener('mouseenter', () => {
@@ -72,24 +74,29 @@
             btn.style.backgroundColor = '#0078D4';
         });
 
-        btn.addEventListener('click', () => {
-            GM_setValue('lastClickedDate', getTodayKey());
-            GM_setValue('autoClaimActive', true);
-            GM_setValue('autoClaimTimestamp', Date.now());
-            btn.remove();
+        btn.addEventListener('click', async () => {
+            const rewardsTab = window.open('about:blank', '_blank');
+            if (!rewardsTab) {
+                return;
+            }
 
-            GM_openInTab('https://rewards.bing.com/', { active: true, insert: true });
+            await GM.setValue('lastClickedDate', getTodayKey());
+            await GM.setValue('autoClaimActive', true);
+            await GM.setValue('autoClaimTimestamp', Date.now());
+
+            btn.remove();
+            rewardsTab.location.href = 'https://rewards.bing.com/';
         });
 
         document.body.appendChild(btn);
     }
 
     if (isBing || isMicrosoft) {
-        const isActive = GM_getValue('autoClaimActive', false);
-        const timestamp = GM_getValue('autoClaimTimestamp', 0);
+        const isActive = await GM.getValue('autoClaimActive', false);
+        const timestamp = await GM.getValue('autoClaimTimestamp', 0);
 
         if (!isActive || Date.now() - timestamp > 120000) {
-            GM_setValue('autoClaimActive', false);
+            await GM.setValue('autoClaimActive', false);
             return;
         }
 
@@ -121,7 +128,7 @@
         let attempts = 0;
         const maxAttempts = 20;
 
-        const interval = setInterval(() => {
+        const interval = setInterval(async () => {
             attempts++;
 
             const clickedSignIn = findAndClickAll(['sign in', 'sign in now'], true);
@@ -139,15 +146,15 @@
             ]);
 
             if (clickedClaim) {
-                setTimeout(() => {
-                    GM_setValue('autoClaimActive', false);
+                setTimeout(async () => {
+                    await GM.setValue('autoClaimActive', false);
                     clearInterval(interval);
                 }, 2000);
                 return;
             }
 
             if (attempts >= maxAttempts) {
-                GM_setValue('autoClaimActive', false);
+                await GM.setValue('autoClaimActive', false);
                 clearInterval(interval);
             }
         }, 1000);
