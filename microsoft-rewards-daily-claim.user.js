@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Microsoft Rewards Daily Claim
+// @name         One-Click Microsoft Rewards Daily Claim
 // @namespace    http://tampermonkey.net
-// @version      1.0.0
-// @description  Adds a daily shortcut on Google and Bing to open Microsoft Rewards and click claim buttons.
+// @version      1.3
+// @description  Shows a daily button on Google and Bing to open Microsoft Rewards and click daily claim buttons.
 // @match        https://google.com/*
 // @match        https://*.google.com/*
 // @match        https://bing.com/*
@@ -12,6 +12,7 @@
 // @grant        GM_openInTab
 // @grant        GM_setValue
 // @grant        GM_getValue
+// @grant        GM_registerMenuCommand
 // @run-at       document-idle
 // ==/UserScript==
 
@@ -19,6 +20,11 @@
     'use strict';
 
     const host = window.location.hostname;
+
+    GM_registerMenuCommand('Reset Daily Rewards Button', () => {
+        GM_setValue('lastClickedDate', '');
+        window.location.reload();
+    });
 
     const getTodayKey = () => {
         const now = new Date();
@@ -46,13 +52,14 @@
             position: 'fixed',
             bottom: '20px',
             right: '20px',
-            zIndex: '999999',
+            zIndex: '2147483647',
             padding: '10px 16px',
             backgroundColor: '#0078D4',
             color: '#ffffff',
             border: 'none',
             borderRadius: '8px',
             fontSize: '14px',
+            fontFamily: 'system-ui, -apple-system, sans-serif',
             fontWeight: 'bold',
             cursor: 'pointer',
             boxShadow: '0 4px 10px rgba(0,0,0,0.25)'
