@@ -1,109 +1,24 @@
 // ==UserScript==
-// @name         Microsoft Rewards Daily Claim (iOS)
+// @name         Microsoft Rewards Daily Claim (All Sites)
 // @namespace    http://tampermonkey.net
-// @version      1.5
-// @description  Floating button on Google and Bing to open Rewards in a new tab and auto-claim daily points.
-// @match        *://google.com/*
-// @match        *://*.google.com/*
-// @match        *://bing.com/*
-// @match        *://*.bing.com/*
-// @match        *://microsoft.com/*
-// @match        *://*.microsoft.com/*
-// @grant        GM.getValue
-// @grant        GM.setValue
-// @grant        GM_registerMenuCommand
+// @version      3.0
+// @description  Daily floating button on any website to open Microsoft Rewards and auto-claim points.
+// @match        *://*/*
+// @grant        none
 // @run-at       document-idle
 // ==/UserScript==
 
-(async function () {
+(function () {
     'use strict';
-
-    const host = window.location.hostname;
-
-    GM_registerMenuCommand('Reset Daily Rewards Button', async () => {
-        await GM.setValue('lastClickedDate', '');
-        window.location.reload();
-    });
 
     const getTodayKey = () => {
         const now = new Date();
-        const year = now.getFullYear();
-        const month = String(now.getMonth() + 1).padStart(2, '0');
-        const day = String(now.getDate()).padStart(2, '0');
-        return `${year}-${month}-${day}`;
+        return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     };
 
-    const isGoogle = host === 'google.com' || host.endsWith('.google.com');
-    const isBing = host === 'bing.com' || host.endsWith('.bing.com');
-    const isMicrosoft = host === 'microsoft.com' || host.endsWith('.microsoft.com');
+    const isRewardsPage = window.location.hostname === 'rewards.bing.com';
 
-    if (isGoogle || (isBing && host !== 'rewards.bing.com')) {
-        const today = getTodayKey();
-        const lastClickedDate = await GM.getValue('lastClickedDate', '');
-
-        if (lastClickedDate === today) {
-            return;
-        }
-
-        const injectButton = () => {
-            if (document.getElementById('ms-rewards-claim-btn')) {
-                return;
-            }
-
-            const btn = document.createElement('button');
-            btn.id = 'ms-rewards-claim-btn';
-            btn.textContent = '🪙 Claim Daily Points';
-            Object.assign(btn.style, {
-                position: 'fixed',
-                bottom: '90px',
-                right: '16px',
-                zIndex: '2147483647',
-                padding: '12px 16px',
-                backgroundColor: '#0078D4',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '10px',
-                fontSize: '15px',
-                fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
-                fontWeight: '600',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.35)',
-                WebkitAppearance: 'none',
-                touchAction: 'manipulation',
-                WebkitTapHighlightColor: 'transparent'
-            });
-
-            btn.addEventListener('click', async () => {
-                const rewardsTab = window.open('about:blank', '_blank');
-                if (!rewardsTab) {
-                    return;
-                }
-
-                await GM.setValue('lastClickedDate', getTodayKey());
-                await GM.setValue('autoClaimActive', true);
-                await GM.setValue('autoClaimTimestamp', Date.now());
-                btn.remove();
-                rewardsTab.location.href = 'https://rewards.bing.com/';
-            });
-
-            document.body.appendChild(btn);
-        };
-
-        if (document.body) {
-            injectButton();
-        } else {
-            window.addEventListener('DOMContentLoaded', injectButton, { once: true });
-        }
-    }
-
-    if (isBing || isMicrosoft) {
-        const isActive = await GM.getValue('autoClaimActive', false);
-        const timestamp = await GM.getValue('autoClaimTimestamp', 0);
-
-        if (!isActive || Date.now() - timestamp > 120000) {
-            await GM.setValue('autoClaimActive', false);
-            return;
-        }
-
+    if (isRewardsPage && window.location.hash.includes('autoclaim')) {
         const findAndClickAll = (keywords, exactOnly = false) => {
             let clickedAny = false;
             const elements = Array.from(
@@ -120,8 +35,8 @@
                     ? keywords.some((keyword) => text === keyword)
                     : keywords.some((keyword) => text === keyword || text.startsWith(keyword));
 
-                if (isMatch && !el.dataset.tmClaimed) {
-                    el.dataset.tmClaimed = 'true';
+                if (isMatch && !el.dataset.msClaimed) {
+                    el.dataset.msClaimed = 'true';
                     el.click();
                     clickedAny = true;
                 }
@@ -130,37 +45,86 @@
         };
 
         let attempts = 0;
-        const maxAttempts = 20;
-
-        const interval = setInterval(async () => {
+        const interval = setInterval(() => {
             attempts++;
 
-            const clickedSignIn = findAndClickAll(['sign in', 'sign in now'], true);
-            if (clickedSignIn) {
+            if (findAndClickAll(['sign in', 'sign in now'], true)) {
                 return;
             }
 
-            const clickedClaim = findAndClickAll([
-                'claim',
-                'claim now',
-                'claim points',
-                'check in',
-                'collect',
-                'got it'
-            ]);
-
-            if (clickedClaim) {
-                setTimeout(async () => {
-                    await GM.setValue('autoClaimActive', false);
+            if (
+                findAndClickAll([
+                    'claim',
+                    'claim now',
+                    'claim points',
+                    'check in',
+                    'collect',
+                    'got it'
+                ])
+            ) {
+                setTimeout(() => {
+                    history.replaceState(null, '', window.location.pathname);
                     clearInterval(interval);
                 }, 2000);
                 return;
             }
 
-            if (attempts >= maxAttempts) {
-                await GM.setValue('autoClaimActive', false);
+            if (attempts >= 20) {
+                history.replaceState(null, '', window.location.pathname);
                 clearInterval(interval);
             }
         }, 1000);
+
+        return;
     }
+
+    const storageKey = 'ms_rewards_claimed_date';
+
+    function createClaimButton() {
+        if (document.getElementById('ms-rewards-claim-btn')) {
+            return;
+        }
+        if (localStorage.getItem(storageKey) === getTodayKey()) {
+            return;
+        }
+
+        const btn = document.createElement('button');
+        btn.id = 'ms-rewards-claim-btn';
+        btn.textContent = '🪙 Claim Points';
+
+        Object.assign(btn.style, {
+            position: 'fixed',
+            bottom: '80px',
+            left: '14px',
+            zIndex: '2147483647',
+            padding: '10px 14px',
+            fontSize: '13px',
+            fontWeight: '600',
+            fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
+            color: '#ffffff',
+            backgroundColor: '#0078D4',
+            border: '1px solid rgba(255,255,255,0.25)',
+            borderRadius: '20px',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.35)',
+            opacity: '0.95',
+            cursor: 'pointer',
+            touchAction: 'manipulation',
+            WebkitTapHighlightColor: 'transparent'
+        });
+
+        btn.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+
+            localStorage.setItem(storageKey, getTodayKey());
+            btn.remove();
+
+            window.open('https://rewards.bing.com/#autoclaim', '_blank');
+        });
+
+        document.body.appendChild(btn);
+    }
+
+    createClaimButton();
+    setInterval(createClaimButton, 1000);
 })();
