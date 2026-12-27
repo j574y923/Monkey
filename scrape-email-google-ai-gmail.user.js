@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Contact Page -> Google Prompt + Gmail Draft (iOS Safari)
 // @namespace    http://tampermonkey.net
-// @version      3.1
+// @version      3.1.1
 // @description  Adds two buttons on contact/email pages: ask Google for a draft, then compose in Gmail.
 // @author       You
 // @match        *://*/*
@@ -63,7 +63,7 @@ Content: "${snippet}"`;
 
     function gmailUrl() {
         const subject = encodeURIComponent(`Enquiry: ${document.title}`);
-        return `https://mail.google.com/mail/mu/mp/997/#co?to=${encodeURIComponent(email)}&subject=${subject}`;
+        return `https://mail.google.com/mail/mu/mp/997/#co`;
     }
 
     function makeButton(label, color, getUrl, newTab) {
