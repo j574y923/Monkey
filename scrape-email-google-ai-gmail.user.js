@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Scrape Email -> Google Search Prompt -> Gmail Compose (iOS Safari)
+// @name         Contact Page -> Google Prompt + Gmail Draft (iOS Safari)
 // @namespace    http://tampermonkey.net
-// @version      2.4
-// @description  iOS Safari compatible: lazily finds emails, runs a Google Search prompt, and opens Gmail compose.
+// @version      3.0
+// @description  Adds two buttons on contact/email pages: ask Google for a draft, then compose in Gmail.
 // @author       You
 // @match        *://*/*
 // @grant        none
@@ -14,131 +14,102 @@
     if (window.top !== window.self) {
         return;
     }
-    if (window.location.hostname.includes('google.com')) {
+    if (/(^|\.)google\.[a-z.]+$/i.test(window.location.hostname)) {
         return;
     }
 
-    let cachedEmail = null;
+    const BOX_ID = 'tg-outreach-box';
+    let email = '';
 
     function extractEmail() {
-        const mailto = document.querySelector('a[href^="mailto:"]');
-        if (mailto) {
-            const cleanMail = mailto.href.replace(/^mailto:/i, '').split('?')[0].trim();
-            if (cleanMail && cleanMail.includes('@')) {
-                return cleanMail;
+        for (const link of document.querySelectorAll('a[href^="mailto:" i]')) {
+            let address = link.getAttribute('href').slice(7).split('?')[0];
+            try {
+                address = decodeURIComponent(address);
+            } catch {
+                // Keep the original value if it contains malformed percent-encoding.
+            }
+            address = address.split(',')[0].trim();
+            if (address.includes('@')) {
+                return address;
             }
         }
 
-        const bodyText = document.body ? document.body.innerText : '';
-        if (!bodyText) {
-            return null;
-        }
-
-        const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
-        const matches = bodyText.match(emailRegex);
-
-        if (matches && matches.length > 0) {
-            const validEmails = matches.filter((email) => !/\.(png|jpg|jpeg|gif|svg|webp)$/i.test(email));
-            if (validEmails.length > 0) {
-                return validEmails[0];
-            }
-        }
-
-        return null;
+        const text = document.body.innerText || '';
+        const matches = text.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi) || [];
+        return matches.find((match) => !/\.(png|jpe?g|gif|svg|webp)$/i.test(match)) || '';
     }
 
-    function createFloatingButton(emailFound) {
-        if (document.getElementById('tg-outreach-btn')) {
-            return;
+    function isContactPage() {
+        return /contact|e-?mail|enquir|inquir|booking/i.test(
+            `${window.location.pathname} ${document.title}`
+        );
+    }
+
+    function buildPrompt() {
+        const snippet = document.body.innerText.replace(/\s+/g, ' ').trim().slice(0, 800);
+        return `Write a concise email to ${email || '[recipient]'} based on this website.
+If it is booking/travel/rental/event/appointment: ask about availability, exact price and fees, policies and missing details (use [brackets] for my dates/details).
+If it is a business/service: write a relevant enquiry about their offerings.
+If it is support/info: ask a direct question about the page topic.
+Give a Subject line and email body.
+
+Title: ${document.title}
+URL: ${window.location.href}
+Content: "${snippet}"`;
+    }
+
+    function googleUrl() {
+        const url = new URL('https://www.google.com/search');
+        url.searchParams.set('udm', '50');
+        url.searchParams.set('q', buildPrompt());
+        return url.toString();
+    }
+
+    function gmailUrl() {
+        const subject = encodeURIComponent(`Enquiry: ${document.title}`);
+        return `googlegmail:///co?to=${encodeURIComponent(email)}&subject=${subject}`;
+    }
+
+    function makeButton(label, color, getUrl, newTab) {
+        const link = document.createElement('a');
+        link.textContent = label;
+        link.href = '#';
+        if (newTab) {
+            link.target = '_blank';
+            link.rel = 'noopener';
         }
-
-        const btn = document.createElement('a');
-        btn.id = 'tg-outreach-btn';
-        btn.href = '#';
-        btn.textContent = `✨ Draft Email (${emailFound})`;
-        Object.assign(btn.style, {
-            position: 'fixed',
-            bottom: '70px',
-            right: '16px',
-            zIndex: '2147483647',
-            padding: '10px 14px',
-            backgroundColor: '#1a73e8',
-            color: '#ffffff',
-            textDecoration: 'none',
-            borderRadius: '20px',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.25)',
-            fontWeight: 'bold',
-            fontSize: '13px',
-            fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
-            WebkitTapHighlightColor: 'transparent'
-        });
-
-        btn.addEventListener('click', (event) => {
-            event.preventDefault();
+        link.style.cssText = `display:block;padding:11px 16px;border-radius:20px;background:${color};` +
+            'color:#fff;font:bold 14px -apple-system,sans-serif;text-decoration:none;text-align:center;' +
+            'box-shadow:0 4px 12px rgba(0,0,0,.25)';
+        link.addEventListener('click', (event) => {
+            link.href = getUrl();
             event.stopPropagation();
-            runWorkflow();
         });
-
-        document.body.appendChild(btn);
+        return link;
     }
 
-    function runWorkflow() {
-        if (!cachedEmail) {
+    function scan() {
+        if (!document.body) {
+            return;
+        }
+        email = extractEmail() || email;
+        if (document.getElementById(BOX_ID) || !(email || isContactPage())) {
             return;
         }
 
-        const pageTitle = document.title;
-        const pageUrl = window.location.href;
-        const pageSnippet = document.body.innerText.replace(/\s+/g, ' ').trim().slice(0, 1000);
-
-        const promptText =
-`Write a concise email to ${cachedEmail} based on this website.
-Determine the site's purpose first:
-- If booking/travel/rental/event/appointment: Ask for confirmation, availability, exact pricing/fees, policies, and missing details (use [brackets] for my dates/details).
-- If business/service: Write a relevant inquiry tailored to their offerings.
-- If support/info: Write a direct question about the page's topic.
-
-Output a Subject line and email body.
-
-Title: ${pageTitle}
-URL: ${pageUrl}
-Content: "${pageSnippet}"`;
-
-        const googleSearchUrl = new URL('https://www.google.com/search');
-        googleSearchUrl.searchParams.set('q', promptText);
-
-        const gmailUrl = new URL('https://mail.google.com/mail/');
-        gmailUrl.searchParams.set('view', 'cm');
-        gmailUrl.searchParams.set('fs', '1');
-        gmailUrl.searchParams.set('to', cachedEmail);
-
-        window.open(gmailUrl.toString(), '_blank');
-
-        setTimeout(() => {
-            window.open(googleSearchUrl.toString(), '_blank');
-        }, 150);
+        const box = document.createElement('div');
+        box.id = BOX_ID;
+        box.style.cssText = 'position:fixed;right:16px;bottom:calc(80px + env(safe-area-inset-bottom));' +
+            'z-index:2147483647;display:flex;flex-direction:column;gap:8px';
+        box.append(
+            makeButton('1. ✨ Ask Google', '#1a73e8', googleUrl, true),
+            makeButton('2. ✉️ Open Gmail', '#d93025', gmailUrl, false)
+        );
+        document.body.appendChild(box);
     }
 
-    function performScan() {
-        cachedEmail = extractEmail();
-        if (cachedEmail) {
-            createFloatingButton(cachedEmail);
-        }
-    }
-
-    function initScanner() {
-        const currentUrl = window.location.href.toLowerCase();
-        if (currentUrl.includes('contact') || currentUrl.includes('email')) {
-            setTimeout(performScan, 300);
-            return;
-        }
-
-        setTimeout(performScan, 2500);
-    }
-
-    if (document.readyState === 'complete') {
-        initScanner();
-    } else {
-        window.addEventListener('load', initScanner);
-    }
+    setTimeout(scan, 500);
+    setTimeout(scan, 2500);
+    setInterval(scan, 5000);
 })();
