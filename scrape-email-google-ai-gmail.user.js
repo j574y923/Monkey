@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Contact Page -> Google Prompt + Gmail Draft (iOS Safari)
 // @namespace    http://tampermonkey.net
-// @version      3.0
+// @version      3.1
 // @description  Adds two buttons on contact/email pages: ask Google for a draft, then compose in Gmail.
 // @author       You
 // @match        *://*/*
@@ -35,15 +35,13 @@
             }
         }
 
-        const text = document.body.innerText || '';
-        const matches = text.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi) || [];
+        const source = document.documentElement.innerHTML;
+        const matches = source.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi) || [];
         return matches.find((match) => !/\.(png|jpe?g|gif|svg|webp)$/i.test(match)) || '';
     }
 
     function isContactPage() {
-        return /contact|e-?mail|enquir|inquir|booking/i.test(
-            `${window.location.pathname} ${document.title}`
-        );
+        return /contact|e-?mail/i.test(window.location.href);
     }
 
     function buildPrompt() {
@@ -60,15 +58,12 @@ Content: "${snippet}"`;
     }
 
     function googleUrl() {
-        const url = new URL('https://www.google.com/search');
-        url.searchParams.set('udm', '50');
-        url.searchParams.set('q', buildPrompt());
-        return url.toString();
+        return 'https://www.google.com/search?q=' + encodeURIComponent(buildPrompt());
     }
 
     function gmailUrl() {
         const subject = encodeURIComponent(`Enquiry: ${document.title}`);
-        return `googlegmail:///co?to=${encodeURIComponent(email)}&subject=${subject}`;
+        return `https://mail.google.com/mail/mu/mp/997/#co?to=${encodeURIComponent(email)}&subject=${subject}`;
     }
 
     function makeButton(label, color, getUrl, newTab) {
@@ -93,8 +88,15 @@ Content: "${snippet}"`;
         if (!document.body) {
             return;
         }
-        email = extractEmail() || email;
-        if (document.getElementById(BOX_ID) || !(email || isContactPage())) {
+        email = extractEmail();
+        const existingBox = document.getElementById(BOX_ID);
+        if (!email && !isContactPage()) {
+            if (existingBox) {
+                existingBox.remove();
+            }
+            return;
+        }
+        if (existingBox) {
             return;
         }
 
@@ -104,7 +106,7 @@ Content: "${snippet}"`;
             'z-index:2147483647;display:flex;flex-direction:column;gap:8px';
         box.append(
             makeButton('1. ✨ Ask Google', '#1a73e8', googleUrl, true),
-            makeButton('2. ✉️ Open Gmail', '#d93025', gmailUrl, false)
+            makeButton('2. ✉️ Open Gmail', '#d93025', gmailUrl, true)
         );
         document.body.appendChild(box);
     }
