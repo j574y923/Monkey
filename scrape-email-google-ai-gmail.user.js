@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Scrape Email -> Google AI Mode -> Gmail Compose (iOS Safari)
+// @name         Scrape Email -> Google Search Prompt -> Gmail Compose (iOS Safari)
 // @namespace    http://tampermonkey.net
-// @version      2.3
-// @description  iOS Safari compatible: lazily finds emails, opens Google AI Mode, and opens Gmail compose.
+// @version      2.4
+// @description  iOS Safari compatible: lazily finds emails, runs a Google Search prompt, and opens Gmail compose.
 // @author       You
 // @match        *://*/*
 // @grant        none
@@ -55,7 +55,7 @@
         const btn = document.createElement('a');
         btn.id = 'tg-outreach-btn';
         btn.href = '#';
-        btn.textContent = `✨ AI Draft (${emailFound})`;
+        btn.textContent = `✨ Draft Email (${emailFound})`;
         Object.assign(btn.style, {
             position: 'fixed',
             bottom: '70px',
@@ -89,26 +89,25 @@
 
         const pageTitle = document.title;
         const pageUrl = window.location.href;
-        const pageSnippet = document.body.innerText.replace(/\s+/g, ' ').trim().slice(0, 1200);
+        const pageSnippet = document.body.innerText.replace(/\s+/g, ' ').trim().slice(0, 1000);
 
         const promptText =
-`Analyze this website and write a concise email to ${cachedEmail}.
-Determine the website's purpose first:
-- If booking/travel/rental/event/appointment: Ask for confirmation, availability, exact pricing/fees, policies, and clarify missing details (use [brackets] for my dates/details).
+`Write a concise email to ${cachedEmail} based on this website.
+Determine the site's purpose first:
+- If booking/travel/rental/event/appointment: Ask for confirmation, availability, exact pricing/fees, policies, and missing details (use [brackets] for my dates/details).
 - If business/service: Write a relevant inquiry tailored to their offerings.
 - If support/info: Write a direct question about the page's topic.
 
-Output a clear Subject line and ready-to-copy email body.
+Output a Subject line and email body.
 
 Title: ${pageTitle}
 URL: ${pageUrl}
 Content: "${pageSnippet}"`;
 
-        const aiUrl = new URL('https://google.com');
-        aiUrl.searchParams.set('udm', '50');
-        aiUrl.searchParams.set('q', promptText);
+        const googleSearchUrl = new URL('https://www.google.com/search');
+        googleSearchUrl.searchParams.set('q', promptText);
 
-        const gmailUrl = new URL('https://google.com');
+        const gmailUrl = new URL('https://mail.google.com/mail/');
         gmailUrl.searchParams.set('view', 'cm');
         gmailUrl.searchParams.set('fs', '1');
         gmailUrl.searchParams.set('to', cachedEmail);
@@ -116,7 +115,7 @@ Content: "${pageSnippet}"`;
         window.open(gmailUrl.toString(), '_blank');
 
         setTimeout(() => {
-            window.open(aiUrl.toString(), '_blank');
+            window.open(googleSearchUrl.toString(), '_blank');
         }, 150);
     }
 
