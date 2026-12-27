@@ -1,84 +1,95 @@
 // ==UserScript==
-// @name         Scrape Email -> Google AI Mode -> Gmail Compose
+// @name         Scrape Email -> Google AI Mode -> Gmail Compose (iOS Safari)
 // @namespace    http://tampermonkey.net
-// @version      2.0
-// @description  Fast-tracks contact/email URLs, lazily scans other pages, opens Google AI Mode with a context-aware prompt, and opens Gmail compose.
+// @version      2.3
+// @description  iOS Safari compatible: lazily finds emails, opens Google AI Mode, and opens Gmail compose.
 // @author       You
 // @match        *://*/*
 // @grant        none
 // ==/UserScript==
 
-(function() {
+(function () {
     'use strict';
 
-    // Ignore iframes and skip running the scraper on Google Search/Mail itself
-    if (window.top !== window.self) return;
-    const currentHost = window.location.hostname;
-    if (currentHost.includes('google.com')) return;
+    if (window.top !== window.self) {
+        return;
+    }
+    if (window.location.hostname.includes('google.com')) {
+        return;
+    }
 
     let cachedEmail = null;
 
     function extractEmail() {
-        // Fast check 1: Look for explicit mailto links in HTML
         const mailto = document.querySelector('a[href^="mailto:"]');
         if (mailto) {
             const cleanMail = mailto.href.replace(/^mailto:/i, '').split('?')[0].trim();
-            if (cleanMail && cleanMail.includes('@')) return cleanMail;
+            if (cleanMail && cleanMail.includes('@')) {
+                return cleanMail;
+            }
         }
 
-        // Fast check 2: Regex scan on visible text
         const bodyText = document.body ? document.body.innerText : '';
-        if (!bodyText) return null;
+        if (!bodyText) {
+            return null;
+        }
 
         const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
         const matches = bodyText.match(emailRegex);
 
         if (matches && matches.length > 0) {
-            const validEmails = matches.filter(e => !/\.(png|jpg|jpeg|gif|svg|webp)$/i.test(e));
-            if (validEmails.length > 0) return validEmails[0];
+            const validEmails = matches.filter((email) => !/\.(png|jpg|jpeg|gif|svg|webp)$/i.test(email));
+            if (validEmails.length > 0) {
+                return validEmails[0];
+            }
         }
 
         return null;
     }
 
     function createFloatingButton(emailFound) {
-        if (document.getElementById('tg-outreach-btn')) return;
+        if (document.getElementById('tg-outreach-btn')) {
+            return;
+        }
 
-        const btn = document.createElement('button');
+        const btn = document.createElement('a');
         btn.id = 'tg-outreach-btn';
-        btn.innerText = `✨ AI Draft (${emailFound})`;
+        btn.href = '#';
+        btn.textContent = `✨ AI Draft (${emailFound})`;
         Object.assign(btn.style, {
             position: 'fixed',
-            bottom: '20px',
-            right: '20px',
-            zIndex: '999999',
-            padding: '10px 16px',
+            bottom: '70px',
+            right: '16px',
+            zIndex: '2147483647',
+            padding: '10px 14px',
             backgroundColor: '#1a73e8',
             color: '#ffffff',
-            border: 'none',
+            textDecoration: 'none',
             borderRadius: '20px',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
-            cursor: 'pointer',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.25)',
             fontWeight: 'bold',
             fontSize: '13px',
-            fontFamily: 'sans-serif',
-            opacity: '0.92',
-            transition: 'opacity 0.2s'
+            fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
+            WebkitTapHighlightColor: 'transparent'
         });
 
-        btn.addEventListener('mouseenter', () => btn.style.opacity = '1');
-        btn.addEventListener('mouseleave', () => btn.style.opacity = '0.92');
-        btn.addEventListener('click', runWorkflow);
+        btn.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            runWorkflow();
+        });
+
         document.body.appendChild(btn);
     }
 
     function runWorkflow() {
-        if (!cachedEmail) return;
+        if (!cachedEmail) {
+            return;
+        }
 
         const pageTitle = document.title;
         const pageUrl = window.location.href;
-        // Keep snippet around 1,500 chars so the encoded URL stays safely under browser/server limits
-        const pageSnippet = document.body.innerText.replace(/\s+/g, ' ').trim().slice(0, 1500);
+        const pageSnippet = document.body.innerText.replace(/\s+/g, ' ').trim().slice(0, 1200);
 
         const promptText =
 `Analyze this website and write a concise email to ${cachedEmail}.
@@ -93,13 +104,20 @@ Title: ${pageTitle}
 URL: ${pageUrl}
 Content: "${pageSnippet}"`;
 
-        // 1. Open Google AI Mode (udm=50) with the prompt pre-submitted via URL
-        const aiModeUrl = 'https://google.com' + encodeURIComponent(promptText);
-        window.open(aiModeUrl, '_blank');
+        const aiUrl = new URL('https://google.com');
+        aiUrl.searchParams.set('udm', '50');
+        aiUrl.searchParams.set('q', promptText);
 
-        // 2. Open Gmail Compose in a new tab pre-filled with the recipient
-        const gmailUrl = 'https://google.com' + encodeURIComponent(cachedEmail);
-        window.open(gmailUrl, '_blank');
+        const gmailUrl = new URL('https://google.com');
+        gmailUrl.searchParams.set('view', 'cm');
+        gmailUrl.searchParams.set('fs', '1');
+        gmailUrl.searchParams.set('to', cachedEmail);
+
+        window.open(gmailUrl.toString(), '_blank');
+
+        setTimeout(() => {
+            window.open(aiUrl.toString(), '_blank');
+        }, 150);
     }
 
     function performScan() {
@@ -111,22 +129,12 @@ Content: "${pageSnippet}"`;
 
     function initScanner() {
         const currentUrl = window.location.href.toLowerCase();
-        const isHighPriorityUrl = currentUrl.includes('contact') || currentUrl.includes('email');
-
-        // 1. FAST PATH: If URL contains 'contact' or 'email', scan right away
-        if (isHighPriorityUrl) {
+        if (currentUrl.includes('contact') || currentUrl.includes('email')) {
             setTimeout(performScan, 300);
             return;
         }
 
-        // 2. LAZY PATH: For all other pages, wait until page is settled and browser CPU is idle
-        setTimeout(() => {
-            if ('requestIdleCallback' in window) {
-                window.requestIdleCallback(performScan, { timeout: 8000 });
-            } else {
-                setTimeout(performScan, 3000);
-            }
-        }, 2500);
+        setTimeout(performScan, 2500);
     }
 
     if (document.readyState === 'complete') {
